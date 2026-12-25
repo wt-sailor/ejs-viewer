@@ -4,13 +4,15 @@ A modern web application for creating, previewing, and testing EJS email templat
 
 ## Features
 
-- **Live EJS Template Editing**: Edit header, body, and footer templates in real-time
-- **Live Preview**: See rendered HTML output as you type
-- **Template Components**: Modular header and footer components
-- **Email Testing**: Send test emails using Mailtrap SMTP
-- **Hot Reloading**: Development servers with hot reload support
-- **Responsive Design**: Works on desktop and mobile devices
-- **Dark Mode**: Toggle between light and dark themes
+- **Live preview** at desktop and mobile width, in light and dark mode
+- **Code editor** with highlighting, search, formatting (`Shift+Alt+F`), and completion of your variables and partials
+- **Clear errors** with the file and line, and one click to add a missing variable
+- **Partials**: header, footer and any others you add, using regular EJS includes
+- **Several templates**, saved automatically in the browser, with starters for common emails
+- **Data sets** to switch a template between cases, such as paid and unpaid
+- **Import, export and share links**
+- **Email checks** for Gmail's size limit, missing alt text, relative URLs and more, plus CSS inlining
+- **Test emails** over SMTP with a custom subject
 
 ## Tech Stack
 
@@ -18,7 +20,8 @@ A modern web application for creating, previewing, and testing EJS email templat
 - React 18 with TypeScript
 - Vite for build tooling
 - Tailwind CSS for styling
-- EJS for template rendering
+- EJS for template rendering, in an isolated sandbox
+- CodeMirror for editing
 - React Hot Toast for notifications
 
 ### Backend
@@ -60,14 +63,16 @@ A modern web application for creating, previewing, and testing EJS email templat
    ```
 
    **Backend (server/.env)**
-   ```env
-   SMTP_HOST=sandbox.smtp.mailtrap.io
-   SMTP_PORT=2525
-   SMTP_USER=your-mailtrap-user
-   SMTP_PASS=your-mailtrap-password
-   SMTP_EMAIL_FROM=sender-mail
-   PORT=3001
+
+   ```bash
+   cp server/.env.example server/.env
    ```
+
+   Then fill in your SMTP details. This file holds secrets, so it is not tracked by git.
+
+   The example file also lists the test email limits. If the server runs behind a
+   reverse proxy such as nginx, set `TRUST_PROXY` to the number of proxies.
+   Otherwise all visitors share one limit.
 
 ## Development
 
@@ -105,23 +110,27 @@ A modern web application for creating, previewing, and testing EJS email templat
 
 ## Usage
 
-1. **Edit Templates**: Use the template editor to modify header, body, and footer components
-2. **Preview**: See the rendered HTML in the preview pane
-3. **Test Emails**: Enter a recipient email and send test emails
-4. **Save Templates**: Templates are automatically saved to localStorage
+1. **Pick a template** from the menu at the top, or start from a file
+2. **Edit** the subject, body and partials, and set the variables under Data
+3. **Check** the preview, the HTML and the Checks tab
+4. **Send** a test email, download the HTML, or share a link
+
+Share links hold the template and the selected data set in the part of the URL
+after `#`, which is not sent to the server.
 
 ## API Documentation
 
-When the server is running, visit http://localhost:3001/api-docs for Swagger API documentation.
+When the server is running, visit http://localhost:3001/api/api-docs for Swagger API documentation.
 
 ### Send Email Endpoint
 
 ```bash
-POST /send-email
+POST /api/send-email
 Content-Type: application/json
 
 {
   "html": "<h1>Test Email</h1>",
+  "subject": "Hello",
   "recipientEmail": "test@example.com"
 }
 ```
@@ -130,8 +139,7 @@ Content-Type: application/json
 
 ```
 ejs-viewer/
-├── public/
-│   └── components/          # EJS template components
+├── public/                  # Icons, manifest, robots.txt
 ├── server/
 │   ├── src/
 │   │   ├── emailService.ts  # Email sending service
@@ -140,7 +148,10 @@ ejs-viewer/
 │   └── tsconfig.json
 ├── src/
 │   ├── components/          # React components
-│   ├── utils/               # Utility functions
+│   ├── context/             # Theme and dialogs
+│   ├── hooks/               # Workspace storage and rendering
+│   ├── lib/                 # Sandbox, sharing, checks and other logic
+│   ├── starters/            # Starter templates
 │   └── App.tsx              # Main app component
 ├── .env                     # Frontend environment variables
 ├── package.json

@@ -1,112 +1,89 @@
-import { useState, useCallback, useEffect } from "react";
-import { Send, Save } from "lucide-react";
+import { FormEvent, useState } from "react";
+import { Send } from "lucide-react";
 import toast from "react-hot-toast";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
+import { RECIPIENT_KEY } from "../lib/workspace";
 
 interface EmailSenderProps {
-  rendered: string;
+  html: string;
+  subject: string;
+  /** The output isn't the current version of the template. */
+  blocked: boolean;
+  hasError: boolean;
 }
 
-export function EmailSender({ rendered }: EmailSenderProps) {
+export function EmailSender({ html, subject, blocked, hasError }: EmailSenderProps) {
   const isOnline = useOnlineStatus();
-  const [recipientEmail, setRecipientEmail] = useState("");
+  const [recipientEmail, setRecipientEmail] = useState(
+    () => localStorage.getItem(RECIPIENT_KEY) ?? ""
+  );
   const [isSending, setIsSending] = useState(false);
 
-  useEffect(() => {
-    const savedEmail = localStorage.getItem("ejs-viewer-recipient-email");
-    if (savedEmail) {
-      setRecipientEmail(savedEmail);
-    }
-  }, []);
-
-  const handleSave = () => {
-    localStorage.setItem("ejs-viewer-recipient-email", recipientEmail);
-  };
-
-  const handleSendEmail = useCallback(async () => {
-    if (!recipientEmail) {
-      toast.error("Please provide recipient email");
-      return;
-    }
-
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     setIsSending(true);
-
     try {
-      const baseUrl = import.meta.env.VITE_API_URL || "/api";
-      const cleanBaseUrl = baseUrl.endsWith("/")
-        ? baseUrl.slice(0, -1)
-        : baseUrl;
-      const response = await fetch(`${cleanBaseUrl}/send-email`, {
+      const baseUrl = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
+      const response = await fetch(`${baseUrl}/send-email`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          html: rendered,
-          recipientEmail,
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ html, subject, recipientEmail }),
       });
-
-      const result = await response.json();
-
+      const result = await response.json().catch(() => null);
       if (response.ok) {
-        console.log(`Email sent successfully! Message ID: ${result.messageId}`);
-        toast.success(
-          `Email sent successfully! Message ID: ${result.messageId}`,
-        );
+        toast.success(`Test email sent to ${recipientEmail}`);
       } else {
-        toast.error(`Failed to send email: ${result.error}`);
+        toast.error(result?.error ?? "The email could not be sent");
       }
-    } catch (error) {
-      toast.error(
-        `Error sending email: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
+    } catch {
+      toast.error("The email server can't be reached");
     } finally {
       setIsSending(false);
     }
-  }, [rendered, recipientEmail]);
+  };
 
   return (
-    <div className="bg-white dark:bg-slate-800 rounded-lg shadow-md p-4">
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="text-lg font-semibold text-slate-800 dark:text-slate-200">
-          Send Test Email
-        </h3>
+    <form
+      onSubmit={handleSubmit}
+      className="rounded-lg bg-white p-4 shadow-md dark:bg-slate-800"
+    >
+      <h2 className="mb-3 text-lg font-semibold text-slate-800 dark:text-slate-200">
+        Send test email
+      </h2>
+      <label
+        htmlFor="recipient-email"
+        className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300"
+      >
+        Recipient
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <input
+          id="recipient-email"
+          type="email"
+          required
+          autoComplete="email"
+          value={recipientEmail}
+          onChange={(event) => {
+            setRecipientEmail(event.target.value);
+            localStorage.setItem(RECIPIENT_KEY, event.target.value);
+          }}
+          className="min-w-0 flex-1 basis-56 rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 dark:border-slate-600 dark:bg-slate-700 dark:text-slate-100"
+          placeholder="recipient@example.com"
+        />
         <button
-          onClick={handleSave}
-          className="bg-green-600 hover:bg-green-700 text-white text-sm font-semibold py-1.5 px-1.5 rounded flex items-center justify-center"
-          title="Save Recipient Email to Local Storage"
+          type="submit"
+          disabled={isSending || !isOnline || blocked || !html}
+          className="flex items-center justify-center gap-2 rounded-md bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700 disabled:bg-slate-500"
         >
-          <Save className="w-4 h-4" />
+          <Send className="h-4 w-4" />
+          {isSending ? "Sending…" : isOnline ? "Send" : "Offline"}
         </button>
       </div>
-      <div className="space-y-3">
-        <div>
-          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
-            Recipient Email
-          </label>
-          <input
-            type="email"
-            value={recipientEmail}
-            onChange={(e) => setRecipientEmail(e.target.value)}
-            className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100"
-            placeholder="recipient@example.com"
-          />
-        </div>
-
-        <button
-          onClick={handleSendEmail}
-          disabled={isSending || !isOnline}
-          className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white font-semibold py-2 px-4 rounded-md flex items-center justify-center gap-2"
-        >
-          <Send className="w-4 h-4" />
-          {isSending
-            ? "Sending..."
-            : isOnline
-              ? "Send Email"
-              : "Send Email (Offline)"}
-        </button>
-      </div>
-    </div>
+      {hasError && (
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          Fix the template error to send.
+        </p>
+      )}
+    </form>
   );
 }

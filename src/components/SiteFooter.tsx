@@ -93,8 +93,8 @@ export function SiteFooter() {
                 4
               </span>
               <span>
-                <strong>Save Local:</strong> Use the Save button in the header
-                menu to save your workspace templates locally.
+                <strong>Reuse and share:</strong> Templates save automatically
+                in this browser. Keep several, export them, or send a link.
               </span>
             </li>
           </ul>

@@ -1,0 +1,9 @@
+<%- include('./components/header', { title: 'Your code' }) %>
+
+<h2>Hi <%= name %>,</h2>
+<p>Use this code to finish signing in:</p>
+<p style="margin: 24px 0; padding: 16px; background: #f4f4f4; border-radius: 5px; text-align: center; font-size: 32px; font-weight: bold; letter-spacing: 4px;"><%= code %></p>
+<p>It expires in <%= expiresInMinutes %> minutes. Never share it with anyone, including our staff.</p>
+<p style="color: #666; font-size: 14px;">If you didn't try to sign in, you can ignore this email.</p>
+
+<%- include('./components/footer') %>

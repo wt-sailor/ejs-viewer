@@ -13,13 +13,14 @@ const transporter = nodemailer.createTransport({
 export async function sendEmail(
   html: string,
   recipientEmail: string,
-  senderEmail: string
+  senderEmail: string,
+  subject: string
 ) {
   try {
     const mailOptions = {
       from: process.env.SMTP_EMAIL_FROM || senderEmail,
       to: recipientEmail,
-      subject: "Email from EJS Template",
+      subject,
       html: html,
     };
 

@@ -1,8 +1,10 @@
 import dotenv from "dotenv";
 dotenv.config();
 
-import express, { Request, Response } from "express";
+import express, { NextFunction, Request, Response } from "express";
 import cors from "cors";
+import path from "path";
+import rateLimit from "express-rate-limit";
 import swaggerJsdoc from "swagger-jsdoc";
 import swaggerUi from "swagger-ui-express";
 import { sendEmail } from "./emailService";
@@ -10,6 +12,38 @@ import { sendEmail } from "./emailService";
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+
+function positiveInt(value: string | undefined, fallback: number) {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+// Number of reverse proxies in front of this server. Without it every visitor
+// behind the proxy shares one IP address, and so one rate limit.
+const trustProxy = positiveInt(process.env.TRUST_PROXY, 0);
+if (trustProxy > 0) app.set("trust proxy", trustProxy);
+
+const perVisitorLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: positiveInt(process.env.EMAIL_LIMIT_PER_15_MIN, 10),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many test emails. Please try again in a few minutes." },
+});
+
+// Caps the damage if someone sends from many addresses.
+const totalLimit = rateLimit({
+  windowMs: 24 * 60 * 60 * 1000,
+  limit: positiveInt(process.env.EMAIL_LIMIT_PER_DAY, 200),
+  keyGenerator: () => "everyone",
+  standardHeaders: false,
+  legacyHeaders: false,
+  message: { error: "The daily limit for test emails has been reached." },
+});
+
+const MAX_SUBJECT_LENGTH = 200;
+// One plain address: no lists, display names or header line breaks.
+const EMAIL_PATTERN = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
 
 const allowedOrigins = [
   "http://ejsviewer.sailorlabs.in",
@@ -32,7 +66,7 @@ app.use(cors({
   },
   credentials: true
 }));
-app.use(express.json());
+app.use(express.json({ limit: "1mb" }));
 
 // Swagger configuration
 const swaggerOptions = {
@@ -53,10 +87,10 @@ app.use("/api/api-docs", swaggerUi.serve as any, swaggerUi.setup(swaggerSpec) as
 
 /**
  * @swagger
- * /send-email:
+ * /api/send-email:
  *   post:
  *     summary: Send an email with HTML content
- *     description: Sends an email using the provided HTML content, recipient email, and sender email.
+ *     description: Sends the HTML to one recipient. Limited per visitor and per day.
  *     requestBody:
  *       required: true
  *       content:
@@ -76,11 +110,11 @@ app.use("/api/api-docs", swaggerUi.serve as any, swaggerUi.setup(swaggerSpec) as
  *                 format: email
  *                 description: The recipient's email address
  *                 example: "recipient@example.com"
- *               senderEmail:
+ *               subject:
  *                 type: string
- *                 format: email
- *                 description: The sender's email address
- *                 example: "sender@example.com"
+ *                 maxLength: 200
+ *                 description: The subject line
+ *                 example: "Welcome!"
  *     responses:
  *       200:
  *         description: Email sent successfully
@@ -97,7 +131,7 @@ app.use("/api/api-docs", swaggerUi.serve as any, swaggerUi.setup(swaggerSpec) as
  *                   description: The message ID of the sent email
  *                   example: "1234567890@example.com"
  *       400:
- *         description: Missing required fields
+ *         description: Missing or invalid fields
  *         content:
  *           application/json:
  *             schema:
@@ -106,6 +140,8 @@ app.use("/api/api-docs", swaggerUi.serve as any, swaggerUi.setup(swaggerSpec) as
  *                 error:
  *                   type: string
  *                 example: "Missing required fields: html, recipientEmail"
+ *       429:
+ *         description: Too many emails sent
  *       500:
  *         description: Internal server error
  *         content:
@@ -117,23 +153,40 @@ app.use("/api/api-docs", swaggerUi.serve as any, swaggerUi.setup(swaggerSpec) as
  *                   type: string
  *                   example: "Failed to send email"
  */
-app.post("/api/send-email", async (req: Request, res: Response) => {
+app.post("/api/send-email", perVisitorLimit, totalLimit, async (req: Request, res: Response) => {
   try {
-    const { html, recipientEmail } = req.body;
+    const { html, recipientEmail, subject } = req.body;
 
-    if (!html || !recipientEmail) {
+    if (
+      typeof html !== "string" ||
+      typeof recipientEmail !== "string" ||
+      !html ||
+      !recipientEmail
+    ) {
+      return res.status(400).json({
+        error: "Missing required fields: html, recipientEmail",
+      });
+    }
+    if (recipientEmail.length > 254 || !EMAIL_PATTERN.test(recipientEmail)) {
       return res
         .status(400)
-        .json({
-          error:
-            "Missing required fields: html, recipientEmail",
-        });
+        .json({ error: "Enter one valid recipient email address" });
+    }
+    if (subject !== undefined && typeof subject !== "string") {
+      return res.status(400).json({ error: "The subject must be text" });
+    }
+    const cleanSubject = (subject ?? "").replace(/\s+/g, " ").trim();
+    if (cleanSubject.length > MAX_SUBJECT_LENGTH) {
+      return res.status(400).json({
+        error: `The subject can have at most ${MAX_SUBJECT_LENGTH} characters`,
+      });
     }
 
     const result = await sendEmail(
       html,
       recipientEmail,
-      process.env.SMTP_EMAIL_FROM || "ejsviewer@mail.sailorlabs.in"
+      process.env.SMTP_EMAIL_FROM || "ejsviewer@mail.sailorlabs.in",
+      cleanSubject || "Email from EJS Template"
     );
     res.json({ success: true, messageId: result.messageId });
   } catch (error) {
@@ -142,7 +195,6 @@ app.post("/api/send-email", async (req: Request, res: Response) => {
   }
 });
 
-import path from "path";
 // Serve frontend dist directory
 const frontendDist = path.join(__dirname, "../../dist");
 console.log(`Serving static files from: ${frontendDist}`);
@@ -158,6 +210,26 @@ app.get("*", (req, res) => {
     }
   });
 });
+
+// Requests that body parsing rejects would otherwise get an HTML error page.
+app.use(
+  (
+    err: Error & { status?: number },
+    _req: Request,
+    res: Response,
+    next: NextFunction
+  ) => {
+    if (res.headersSent) return next(err);
+    if (err.status === 413) {
+      return res.status(413).json({ error: "The email is larger than 1 MB" });
+    }
+    const status = err.status && err.status < 500 ? err.status : 500;
+    if (status === 500) console.error("Unexpected error:", err);
+    res
+      .status(status)
+      .json({ error: status === 500 ? "Internal server error" : "Invalid request" });
+  }
+);
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);

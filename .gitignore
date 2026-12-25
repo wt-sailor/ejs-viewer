@@ -21,3 +21,6 @@ dist-ssr
 *.sln
 *.sw?
 .env.local
+
+# Secrets. Copy server/.env.example to server/.env
+server/.env
