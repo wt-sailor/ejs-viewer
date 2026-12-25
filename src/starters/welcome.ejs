@@ -1,0 +1,12 @@
+<%- include('./components/header', {
+  title: 'Welcome Email',
+  companyName: companyName
+}) %>
+
+<h2>Hello, <%= name %>!</h2>
+<p>Welcome to our service. We're excited to have you on board.</p>
+<p>Your account has been created with the email: <strong><%= email %></strong></p>
+<a href="<%= actionUrl %>" style="display: inline-block; padding: 12px 24px; background: #0066cc; color: white; text-decoration: none; border-radius: 5px; margin: 20px 0;">Get Started</a>
+<p style="color: #666; font-size: 14px;">If you didn't request this, please ignore this email.</p>
+
+<%- include('./components/footer') %>
